@@ -1,7 +1,7 @@
 # holywater: picture → playable sand
 
 Our own build, inspired by the *idea* of DAO's "Substance". None of their code is used.
-Status: **phase 2: audio, hands and UI being built in parallel** · Last updated: 2026-12-15
+Status: **working concept: phases 0–2 done; next up is tweaks, then materials (phase 3)** · Last updated: 2026-12-15
 
 ## The pitch
 Drop in any picture. It falls apart into grains of sand that you push around with your hands (webcam),
@@ -53,3 +53,8 @@ state.global = { gravity, spring, wind:{x,y} }
 - ~~Working title~~ → **holywater** (an inside joke from the Waterhouse)
 - Where it lives: a GitHub repo (this container is wiped when the session ends)
 - Main tweak goals vs. Substance: what do we want to do *differently*?
+
+## Log
+- **2026-12-15:** Project started. Core sim, mouse/keys, audio, hands/head and UI panel all built (the last three by parallel subagents).
+  Tested headless. Hand gesture thresholds and head-wind direction still need tuning on a real webcam.
+  Known limitation: grains don't collide with each other, so the gravity "pile" is faked with layered floors.
