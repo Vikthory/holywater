@@ -58,3 +58,4 @@ state.global = { gravity, spring, wind:{x,y} }
 - **2026-12-15:** Project started. Core sim, mouse/keys, audio, hands/head and UI panel all built (the last three by parallel subagents).
   Tested headless. Hand gesture thresholds and head-wind direction still need tuning on a real webcam.
   Known limitation: grains don't collide with each other, so the gravity "pile" is faked with layered floors.
+- **2026-12-15:** Playable copy published as a private Claude artifact: https://claude.ai/artifact/L6qMU7k4BoAzuhSPurxxpx (camera, mic and downloads are blocked there; use localhost for the full thing).
