@@ -1,7 +1,7 @@
 # holywater: picture → playable sand
 
 Our own build, inspired by the *idea* of DAO's "Substance". None of their code is used.
-Status: **planning** · Last updated: 2026-12-15
+Status: **phase 2: audio, hands and UI being built in parallel** · Last updated: 2026-12-15
 
 ## The pitch
 Drop in any picture. It falls apart into grains of sand that you push around with your hands (webcam),
@@ -40,8 +40,8 @@ state.global = { gravity, spring, wind:{x,y} }
 - **Music:** bass pulses outward, mids add turbulence, highs make grains sparkle or jitter.
 
 ## Phases
-0. **Skeleton:** page, image drop/paste, grains drawn in place *(me)*
-1. **Sim + mouse:** the GPU sim and the core feel. Everything else depends on this *(me)*
+0. ✅ **Skeleton:** page, image drop/paste, grains drawn in place *(me)*
+1. ✅ **Sim + mouse:** the GPU sim and the core feel. Everything else depends on this *(me)*
 2. **Fan-out, run in parallel by subagents:**
    - a) Audio module
    - b) Hands/head module (MediaPipe)
