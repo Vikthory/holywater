@@ -1,0 +1,55 @@
+# holywater: picture → playable sand
+
+Our own build, inspired by the *idea* of DAO's "Substance". None of their code is used.
+Status: **planning** · Last updated: 2026-12-15
+
+## The pitch
+Drop in any picture. It falls apart into grains of sand that you push around with your hands (webcam),
+your head, mouse and keyboard, or your music. It runs entirely in the browser, with no server.
+
+## Tech choices
+| Part | Pick | Why |
+|---|---|---|
+| Structure | Plain `index.html` + ES modules, no build step | Easy to open, tweak and host anywhere |
+| Simulation | WebGL2 GPGPU: particle state in float textures, ping-pong | Runs ~250k grains at 60 fps |
+| Rendering | `gl.POINTS` with each grain coloured from its source pixel | Simple and fast; glow/trails come later |
+| Hands + head | MediaPipe Tasks Vision (HandLandmarker, FaceLandmarker) | Free, runs in the browser |
+| Audio | Web Audio `AnalyserNode` on mic or dropped file | Built in |
+| Recording | `canvas.captureStream()` + `MediaRecorder` → WebM | Built in, so no muxer library |
+
+## Core physics (the "feel")
+Each grain stores `pos`, `vel` and `home` (the pixel it came from). Per frame:
+- **spring** back toward `home` (strength slider; 0 = it never reassembles)
+- **forces** from inputs (push, pull, swirl, blow)
+- **damping/friction**, plus optional **gravity** (sand piles up at the bottom)
+- a touch of **curl noise** so it never looks dead
+
+## The contract (lets subagents work in parallel)
+Every input module only writes to one shared object. The simulation only reads it.
+```js
+state.forces = [{ x, y, radius, strength, kind }] // kind: push|pull|swirl|blow, up to 16
+state.audio  = { level, bass, mid, high }          // 0..1, smoothed
+state.global = { gravity, spring, wind:{x,y} }
+```
+
+## Inputs → effects
+- **Mouse/touch:** drag pushes, right-drag pulls, wheel sets brush size.
+- **Hands:** each fingertip pushes, a pinch grabs (pull), an open palm blows, a fist swirls.
+- **Head:** tilt adds sideways wind, mouth open adds a burst (stretch goal).
+- **Keyboard:** Space = shockwave, G = gravity on/off, R = reassemble, 1–5 = presets.
+- **Music:** bass pulses outward, mids add turbulence, highs make grains sparkle or jitter.
+
+## Phases
+0. **Skeleton:** page, image drop/paste, grains drawn in place *(me)*
+1. **Sim + mouse:** the GPU sim and the core feel. Everything else depends on this *(me)*
+2. **Fan-out, run in parallel by subagents:**
+   - a) Audio module
+   - b) Hands/head module (MediaPipe)
+   - c) UI panel: sliders, presets, PNG/WebM capture
+3. **Materials remix:** sand (default), ink-in-water, iron filings, embers
+4. **Polish:** mobile/touch, performance tiers, save presets in localStorage
+
+## Open questions
+- ~~Working title~~ → **holywater** (an inside joke from the Waterhouse)
+- Where it lives: a GitHub repo (this container is wiped when the session ends)
+- Main tweak goals vs. Substance: what do we want to do *differently*?

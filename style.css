@@ -1,0 +1,12 @@
+:root { --ink: #e6eef0; --dim: #7d8a8e; --line: rgba(255,255,255,.1); --glass: rgba(8,12,14,.72); }
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: #000; color: var(--ink); overflow: hidden;
+  font: 500 11px/1.4 ui-monospace, SF Mono, Menlo, Consolas, monospace; letter-spacing: .08em; }
+canvas#gl { position: fixed; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: crosshair; }
+#hud { position: fixed; left: 18px; top: 16px; pointer-events: none; transition: opacity .25s; }
+#title { font-size: 15px; letter-spacing: .3em; text-transform: lowercase; }
+#hint { color: var(--dim); margin-top: 6px; font-size: 10px; }
+body.hide #hud, body.hide #ui { opacity: 0; pointer-events: none; }
+body.dragover canvas#gl { outline: 2px dashed var(--dim); outline-offset: -12px; }
+#err { position: fixed; inset: 0; display: none; place-items: center; text-align: center; padding: 40px; color: #f99; }
+#err.on { display: grid; }
