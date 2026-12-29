@@ -3,6 +3,8 @@ import { createInput } from './input.js';
 import { createAudio } from './audio.js';
 import { createHands } from './hands.js';
 import { createUI } from './ui.js';
+import { createCamera } from './camera.js';
+import { createDepth } from './depth.js';
 
 const canvas = document.getElementById('gl');
 const showError = msg => { const el = document.getElementById('err'); el.textContent = msg; el.classList.add('on'); };
@@ -11,7 +13,8 @@ const showError = msg => { const el = document.getElementById('err'); el.textCon
 export const state = {
   forces: [],                                  // rebuilt every frame by input modules
   audio: { level: 0, bass: 0, mid: 0, high: 0, beat: 0, beats: 0 },
-  global: { gravity: 0, spring: 8, damping: 2.5, noise: 0.15, wind: { x: 0, y: 0 }, brush: 0.15, pointScale: 1.6, grains: 360, grouping: 0, clump: 4, music: 1 },
+  global: { gravity: 0, spring: 8, damping: 2.5, noise: 0.15, wind: { x: 0, y: 0 }, brush: 0.15, pointScale: 1.6, grains: 360, grouping: 0, clump: 4, music: 1,
+    view3d: false, relief: 0.5, roll: 0, tilt: 35, spin: 0, orbit: true },
   impulses: { scatter: 0 },
   view: { aspect: 1, width: 1, height: 1, dpr: 1 },
   imgSize: { w: 1, h: 1 },
@@ -20,11 +23,13 @@ export const state = {
   // client (CSS px) -> world coords
   toWorld(cx, cy) {
     const r = canvas.getBoundingClientRect();
-    return { x: ((cx - r.left) / r.width * 2 - 1) * state.view.aspect, y: 1 - (cy - r.top) / r.height * 2 };
+    const nx = (cx - r.left) / r.width * 2 - 1, ny = 1 - (cy - r.top) / r.height * 2;
+    return state.camera?.on ? state.camera.unproject(nx, ny) : { x: nx * state.view.aspect, y: ny };
   },
   // normalized video/camera coords (0..1, y down, as MediaPipe gives) -> world, mirrored like a selfie
   fromNormalized(nx, ny, mirror = true) {
-    return { x: ((mirror ? 1 - nx : nx) * 2 - 1) * state.view.aspect, y: 1 - ny * 2 };
+    const r = canvas.getBoundingClientRect();
+    return state.toWorld(r.left + (mirror ? 1 - nx : nx) * r.width, r.top + ny * r.height);
   },
   setImage: null, // (CanvasImageSource | File | Blob | url string) => Promise
 };
@@ -59,7 +64,23 @@ async function toDrawable(src) {
   return src;
 }
 
-state.setImage = async (src, { scatter = true } = {}) => {
+// Relief: instant brightness-based depth first, then the AI depth model replaces it when it's ready.
+let current = null, depth = null;
+let aiDone = null; // the picture the AI model has already been run on
+function refreshDepth(c, ai = true) {
+  if (!depth) return;
+  if (aiDone !== c) try { sim.setDepth(depth.fake(c)); } catch (e) { console.warn('fake depth', e); }
+  // the model is a big download, so only run it on real pictures once 3D is switched on
+  if (ai && c.ai !== false && depth.aiEnabled && state.global.view3d && aiDone !== c) aiDone = c, depth.estimate(c).then(m => { if (c === current) sim.setDepth(m); }).catch(e => console.warn('depth model', e));
+}
+state.setDepth = async (file) => { // user's own depth map
+  if (!depth || !current) return;
+  sim.setDepth(await depth.loadFile(file, { width: current.width, height: current.height }));
+};
+state.refreshDepth = () => current && refreshDepth(current);
+
+
+state.setImage = async (src, { scatter = true, ai = true } = {}) => {
   const img = await toDrawable(src);
   const sw = img.videoWidth || img.naturalWidth || img.width, sh = img.videoHeight || img.naturalHeight || img.height;
   const max = state.global.grains, s = Math.min(1, max / Math.max(sw, sh));
@@ -70,6 +91,9 @@ state.setImage = async (src, { scatter = true } = {}) => {
   srcAspect = w / h;
   fitImage();
   sim.setImage(c, w, h, scatter);
+  current = c;
+  c.ai = ai;
+  refreshDepth(c);
 };
 
 function defaultImage() {
@@ -103,9 +127,12 @@ addEventListener('paste', e => {
   if (f) state.setImage(f);
 });
 
-await state.setImage(defaultImage());
+try { createDepth(state); depth = state.depthCtl; } catch (e) { console.error('depth', e); }
+const camera = createCamera(state);
+camera.update(0);
+await state.setImage(defaultImage(), { ai: false });
 
-const modules = [createInput(state, canvas)];
+const modules = [camera, createInput(state, canvas)];
 for (const make of [createAudio, createHands, createUI]) {
   try { modules.push(make(state)); } catch (e) { console.error(make.name, e); }
 }

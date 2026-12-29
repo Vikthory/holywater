@@ -40,6 +40,9 @@ const SLIDERS = [ // key, label, min, max, step
   ['grouping', 'grouping', 0, 10, 0.1], ['clump', 'clump', 1, 7, 1], ['spring', 'spring', 0, 20, 0.1],
   ['gravity', 'gravity', 0, 6, 0.05], ['brush', 'brush', 0.03, 0.6, 0.005], ['music', 'music', 0, 3, 0.05],
 ];
+const SLIDERS3D = [
+  ['relief', 'relief', 0, 1.5, 0.01], ['roll', 'roll', 0, 3, 0.05], ['tilt', 'tilt', 0, 70, 1], ['spin', 'spin', -180, 180, 1],
+];
 const PRESETS = {
   sand: { spring: 8, damping: 2.5, noise: 0.15, gravity: 0, pointScale: 1.6, grouping: 0 },
   ink: { spring: 2, damping: 0.8, noise: 1.1, gravity: 0, pointScale: 2.2, grouping: 0 },
@@ -68,6 +71,12 @@ export function createUI(state) {
     </section>
     <section><h4>feel</h4>${SLIDERS.map(s => slider(...s)).join('')}
       <div class="row">${['splash', 'gravity', 'scatter', 'reassemble'].map(a => `<button data-act="${a}">${a}</button>`).join('')}</div>
+    </section>
+    <section><h4>3d relief · d</h4>
+      <div class="row"><button data-a="view3d">3d</button><button data-a="orbit">orbit</button><button data-a="ai">ai depth</button></div>
+      ${SLIDERS3D.map(s => slider(...s)).join('')}
+      <div class="row"><button data-a="depthmap">own depth map</button><button data-a="redepth">redo depth</button></div>
+      <input type="file" accept="image/*" data-f="depth">
     </section>
     <section><h4>presets · 1–4</h4>
       <div class="row">${Object.keys(PRESETS).map(p => `<button data-p="${p}">${p}</button>`).join('')}</div>
@@ -103,6 +112,9 @@ export function createUI(state) {
     const preset = Object.keys(PRESETS).find(p => Object.entries(PRESETS[p]).every(([k, v]) => Math.abs(g[k] - v) < 1e-3));
     for (const b of $$('[data-p]')) b.classList.toggle('on', b.dataset.p === preset);
     $('[data-a="hands"]').classList.toggle('on', !!state.handsCtl?.active);
+    $('[data-a="view3d"]').classList.toggle('on', !!g.view3d);
+    $('[data-a="orbit"]').classList.toggle('on', !!g.orbit);
+    $('[data-a="ai"]').classList.toggle('on', !!state.depthCtl?.aiEnabled);
     const am = audioActive(), kind = typeof am === 'string' ? am : audioMode; // active may be a bool or 'mic'|'file'
     $('[data-a="mic"]').classList.toggle('on', !!am && kind === 'mic');
     $('[data-a="music"]').classList.toggle('on', !!am && (kind === 'music' || kind === 'file'));
@@ -121,6 +133,7 @@ export function createUI(state) {
     const f = t.files?.[0];
     if (!f) return;
     if (t.dataset.f === 'image') load(f);
+    if (t.dataset.f === 'depth') Promise.resolve(state.setDepth?.(f)).catch(fail('depth map'));
     if (t.dataset.f === 'music') {
       audioMode = 'music';
       call(state.audioCtl, 'playFile', 'music', f);
@@ -139,6 +152,11 @@ export function createUI(state) {
   };
   const actions = {
     toggle: () => root.classList.toggle('closed'),
+    view3d: () => state.actions?.view3d?.(),
+    orbit: () => { g.orbit = !g.orbit; sync(); },
+    ai: () => { if (state.depthCtl) { state.depthCtl.aiEnabled = !state.depthCtl.aiEnabled; state.refreshDepth?.(); } sync(); },
+    depthmap: () => $('[data-f="depth"]').click(),
+    redepth: () => state.refreshDepth?.(),
     open: () => $('[data-f="image"]').click(),
     music: () => (audioMode === 'music' && audioActive() ? call(state.audioCtl, 'stop', 'music') : $('[data-f="music"]').click()),
     snap: () => {

@@ -65,3 +65,9 @@ state.global = { gravity, spring, wind:{x,y} }
   grains are now lit **spheres** (size slider up to 4), settings renamed to **flow/friction**, plus new **grouping** + **clump** (patches move as chunks, via a mipmapped copy of the sim state), a **grab** force (mouse left-drag, hand pinch/fist) that carries a patch and flings it on release, and **beat detection**: the sand bursts outward on each kick. There's also a **music** amount slider.
   Mouse mapping is now: drag = grab, right = push, shift = pull, alt = swirl.
   To tune on a real machine: beat burst strength (sim `uBeat * 35`), and grouping clumps look square/tiled at high values.
+- **2026-12-29:** **3D relief mode** (`d` key / "3d" button): the photo becomes a height map and the spheres coat its surface.
+  Depth comes from `js/depth.js`: an instant brightness-based fake first, then the AI model (transformers.js 3.8.1 + Depth Anything V2 small) replaces it.
+  The AI only runs on real pictures once 3D is on (it's a big one-time download). You can also drop in your own depth map.
+  `js/camera.js` handles the perspective camera (tilt, spin, gentle orbit sway), and mouse/hand positions are projected onto the surface.
+  New sliders: relief (height), roll (grains slide downhill), tilt, spin. Verified headless: AI depth ran (wasm fallback) and the relief looks right.
+  Inside the Claude page viewer the model download is blocked, so it uses the brightness fallback there.

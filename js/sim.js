@@ -10,8 +10,9 @@ void main(){ vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); gl_Position
 
 const STEP_FS = `#version 300 es
 precision highp float;
-uniform sampler2D uState, uGroup; // uGroup: mipmapped copy of state, a mip level = average of a patch of grains
+uniform sampler2D uState, uGroup, uDepth; // uGroup: mipmapped copy of state, a mip level = average of a patch of grains
 uniform vec2 uGrid, uImgSize, uWind;
+uniform float uRelief, uRoll;
 uniform float uDt, uTime, uSpring, uDamping, uGravity, uNoise, uAspect, uScatter, uGrouping, uClump, uBeat, uMusic;
 uniform int uForceCount;
 uniform vec4 uForceA[${MAX_FORCES}]; // x, y, radius, strength
@@ -29,6 +30,12 @@ vec2 curl(vec2 p){
   float a = vnoise(p + vec2(0, e)), b = vnoise(p - vec2(0, e));
   float c = vnoise(p + vec2(e, 0)), d = vnoise(p - vec2(e, 0));
   return vec2(a - b, -(c - d)) / (2. * e);
+}
+
+float height(vec2 p){ // relief height under world point p (0 outside the picture)
+  vec2 d = p / uImgSize + .5;
+  float inside = step(0., d.x) * step(d.x, 1.) * step(0., d.y) * step(d.y, 1.);
+  return texture(uDepth, d).r * uRelief * inside;
 }
 
 void main(){
@@ -75,6 +82,11 @@ void main(){
   f += curl(p * 2.5 + uTime * .3) * (uNoise + uAudio.z * 3.);
   f += (vec2(hash(vec2(ij) + fract(uTime)), hash(vec2(ij) - fract(uTime))) - .5) * uAudio.w * 40.;
   f += uWind;
+  if (uRoll > 0. && uRelief > 0.) { // grains roll down the picture's slopes
+    float e = .012;
+    vec2 gr = vec2(height(p + vec2(e, 0)) - height(p - vec2(e, 0)), height(p + vec2(0, e)) - height(p - vec2(0, e))) / (2. * e);
+    f -= gr * uRoll * 12.;
+  }
   f.y -= uGravity * (.8 + .4 * rnd);
 
   v += f * uDt;
@@ -92,9 +104,11 @@ void main(){
 
 const DRAW_VS = `#version 300 es
 precision highp float;
-uniform sampler2D uState, uImage;
+uniform sampler2D uState, uImage, uDepth;
 uniform int uGridW;
-uniform float uAspect, uPointSize;
+uniform float uAspect, uPointSize, uRelief, uCamD;
+uniform vec2 uImgSize;
+uniform mat4 uMVP;
 uniform vec4 uAudio;
 out vec4 vCol;
 out float vSeed;
@@ -104,8 +118,12 @@ void main(){
   vec4 c = texelFetch(uImage, ij, 0);
   float sp = length(s.zw);
   vCol = vec4(c.rgb * (1. + min(sp, 3.) * .35 + uAudio.w * .4), 1.);
-  gl_Position = c.a < .05 ? vec4(9., 9., 0., 1.) : vec4(s.x / uAspect, s.y, 0., 1.);
-  gl_PointSize = uPointSize;
+  vec2 d = s.xy / uImgSize + .5;
+  float inside = step(0., d.x) * step(d.x, 1.) * step(0., d.y) * step(d.y, 1.);
+  float h = texture(uDepth, d).r * uRelief * inside;
+  gl_Position = uMVP * vec4(s.xy, h, 1.);
+  if (c.a < .05) gl_Position = vec4(9., 9., 0., 1.);
+  gl_PointSize = uPointSize * uCamD / max(gl_Position.w, .05);
   vSeed = fract(float(gl_VertexID) * .61803);
 }`;
 
@@ -115,7 +133,7 @@ precision mediump float;
 uniform float uSphere;
 in vec4 vCol; in float vSeed; out vec4 o;
 void main(){
-  if (uSphere < .5) { o = vCol; gl_FragDepth = .5; return; }
+  if (uSphere < .5) { o = vCol; gl_FragDepth = gl_FragCoord.z; return; }
   vec2 c = gl_PointCoord * 2. - 1.;
   float r2 = dot(c, c);
   if (r2 > 1.) discard;
@@ -124,7 +142,7 @@ void main(){
   float dif = max(dot(n, L), 0.);
   float spec = pow(max(reflect(-L, n).z, 0.), 24.);
   o = vec4(vCol.rgb * (.28 + .9 * dif) + spec * .35, 1.);
-  gl_FragDepth = .5 - n.z * .25 - vSeed * .001; // overlapping balls sort by their bulge
+  gl_FragDepth = gl_FragCoord.z - n.z * .0002 - vSeed * .00001; // overlapping balls sort by their bulge
 }`;
 
 const COPY_FS = `#version 300 es
@@ -167,6 +185,16 @@ export function createSim(gl) {
   const draw = compile(gl, DRAW_VS, DRAW_FS);
   const copy = compile(gl, QUAD_VS, COPY_FS);
   let groupTex = null, groupFbo = null;
+  let depthTex = tex(gl, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, 1, 1, new Uint8Array([0, 0, 0, 255]));
+
+  function setDepth(canvas) { // grayscale height map, near = bright, same orientation as the picture
+    gl.deleteTexture(depthTex);
+    depthTex = tex(gl, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, canvas.width, canvas.height, null);
+    for (const p of [gl.TEXTURE_MIN_FILTER, gl.TEXTURE_MAG_FILTER]) gl.texParameteri(gl.TEXTURE_2D, p, gl.LINEAR);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+  }
   const vao = gl.createVertexArray(); // attribute-less drawing
   const fA = new Float32Array(MAX_FORCES * 4), fB = new Float32Array(MAX_FORCES * 4);
   let W = 0, H = 0, states = [], fbos = [], imageTex = null, cur = 0;
@@ -234,6 +262,10 @@ export function createSim(gl) {
     gl.uniform1f(L.uClump, Math.min(g.clump ?? 4, Math.floor(Math.log2(Math.max(W, H)))));
     gl.uniform1f(L.uBeat, state.audio.beat || 0);
     gl.uniform1f(L.uMusic, g.music ?? 1);
+    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, depthTex);
+    gl.uniform1i(L.uDepth, 2);
+    gl.uniform1f(L.uRelief, g.relief ?? 0);
+    gl.uniform1f(L.uRoll, g.roll ?? 0);
     gl.uniform2f(L.uGrid, W, H);
     gl.uniform2f(L.uImgSize, state.imgSize.w, state.imgSize.h);
     gl.uniform2f(L.uWind, g.wind.x, g.wind.y);
@@ -268,6 +300,12 @@ export function createSim(gl) {
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, imageTex);
     gl.uniform1i(L.uState, 0);
     gl.uniform1i(L.uImage, 1);
+    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, depthTex);
+    gl.uniform1i(L.uDepth, 2);
+    gl.uniform1f(L.uRelief, state.global.relief ?? 0);
+    gl.uniform2f(L.uImgSize, state.imgSize.w, state.imgSize.h);
+    gl.uniformMatrix4fv(L.uMVP, false, state.camera.mvp);
+    gl.uniform1f(L.uCamD, state.camera.distance);
     gl.uniform1i(L.uGridW, W);
     gl.uniform1f(L.uAspect, v.aspect);
     const cellPx = (state.imgSize.h / 2) * v.height / H;
@@ -281,5 +319,5 @@ export function createSim(gl) {
     gl.disable(gl.DEPTH_TEST);
   }
 
-  return { setImage, step: stepOnce, render, get grid() { return { w: W, h: H }; } };
+  return { setImage, setDepth, step: stepOnce, render, get grid() { return { w: W, h: H }; } };
 }

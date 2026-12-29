@@ -38,12 +38,13 @@ export function createInput(state, canvas) {
     scatter: () => { state.impulses.scatter = 3; },
     reassemble: () => { g.gravity = 0; g.spring = savedSpring || 8; },
     hide: () => document.body.classList.toggle('hide'),
+    view3d: () => { g.view3d = !g.view3d; if (g.view3d) state.refreshDepth?.(); },
   };
   state.actions = actions;
 
   addEventListener('keydown', e => {
     if (e.target.closest?.('input, textarea, select')) return;
-    const map = { ' ': 'splash', g: 'gravity', s: 'scatter', r: 'reassemble', h: 'hide' };
+    const map = { ' ': 'splash', g: 'gravity', s: 'scatter', r: 'reassemble', h: 'hide', d: 'view3d' };
     const a = map[e.key.toLowerCase()];
     if (a) { e.preventDefault(); actions[a](); }
   });
