@@ -59,3 +59,5 @@ state.global = { gravity, spring, wind:{x,y} }
   Tested headless. Hand gesture thresholds and head-wind direction still need tuning on a real webcam.
   Known limitation: grains don't collide with each other, so the gravity "pile" is faked with layered floors.
 - **2026-12-15:** Playable copy published as a private Claude artifact: https://claude.ai/artifact/L6qMU7k4BoAzuhSPurxxpx (camera, mic and downloads are blocked there; use localhost for the full thing).
+- **2026-12-29:** Reference reel of the original (DAO's Substance) in action: https://www.instagram.com/be.of.dao/reel/DgwEtCaOvqA/
+  Use it for *feel* only (how it moves and responds), not to copy their look. Waiting on screenshots or notes of the bits that stand out.
