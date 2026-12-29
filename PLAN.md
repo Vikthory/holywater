@@ -71,3 +71,10 @@ state.global = { gravity, spring, wind:{x,y} }
   `js/camera.js` handles the perspective camera (tilt, spin, gentle orbit sway), and mouse/hand positions are projected onto the surface.
   New sliders: relief (height), roll (grains slide downhill), tilt, spin. Verified headless: AI depth ran (wasm fallback) and the relief looks right.
   Inside the Claude page viewer the model download is blocked, so it uses the brightness fallback there.
+- **2026-12-29:** The user shared a 55 s screen recording of the original. Contact-sheet notes, on what separates its look from ours:
+  1. **Tiny grains, huge counts:** 1–2 px grains, probably around 1M of them, so the photo still reads as a photo, like film grain. Ours are chunky 5 px balls at about 80k.
+  2. **Glitter:** random white specular glints sparkle across dark areas, like wet sand or snow.
+  3. **Post-processing:** strong bloom (bright walls glow with a cyan-blue halo), red/cyan chromatic aberration at the edges, vignette, slightly overexposed and contrasty.
+  4. **Wispy flow:** grains peel off the edges of shapes in thin hair-like filaments, which suggests finer curl noise plus trails/persistence. Removed sand reveals pure black, and the dust settles into a mound at the bottom.
+  5. **Framing:** the picture fills the whole screen (cover, no border), with a subtle slow drifting/handheld camera and only a gentle 3D relief.
+  Proposed next sprint: a "film grain" look with these five.
