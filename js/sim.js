@@ -3,16 +3,16 @@
 // World space: y in [-1, 1], x in [-aspect, aspect].
 
 const MAX_FORCES = 16;
-const KIND = { push: 0, pull: 1, swirl: 2, blow: 3 };
+const KIND = { push: 0, pull: 1, swirl: 2, blow: 3, grab: 4 };
 
 const QUAD_VS = `#version 300 es
 void main(){ vec2 p = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2); gl_Position = vec4(p * 2. - 1., 0., 1.); }`;
 
 const STEP_FS = `#version 300 es
 precision highp float;
-uniform sampler2D uState;
+uniform sampler2D uState, uGroup; // uGroup: mipmapped copy of state, a mip level = average of a patch of grains
 uniform vec2 uGrid, uImgSize, uWind;
-uniform float uDt, uTime, uSpring, uDamping, uGravity, uNoise, uAspect, uScatter;
+uniform float uDt, uTime, uSpring, uDamping, uGravity, uNoise, uAspect, uScatter, uGrouping, uClump, uBeat, uMusic;
 uniform int uForceCount;
 uniform vec4 uForceA[${MAX_FORCES}]; // x, y, radius, strength
 uniform vec4 uForceB[${MAX_FORCES}]; // kind, dx, dy, -
@@ -39,7 +39,9 @@ void main(){
   vec2 home = (uv - .5) * uImgSize;
   float rnd = hash(vec2(ij) + .17);
 
-  vec2 f = (home - p) * uSpring * (.6 + .8 * rnd);
+  float held = 0.;   // how strongly grabbed (0..1)
+  vec2 holdVel = vec2(0);
+  vec2 f = vec2(0);
 
   for (int i = 0; i < ${MAX_FORCES}; i++) {
     if (i >= uForceCount) break;
@@ -52,11 +54,24 @@ void main(){
     if (kind == 0)      f += (n * A.w + B.yz * 10.) * fall;
     else if (kind == 1) f -= n * A.w * fall * smoothstep(0., A.z * .3, sqrt(r2));
     else if (kind == 2) f += (vec2(-n.y, n.x) * A.w - n * A.w * .15) * fall;
-    else                f += B.yz * A.w * fall;
+    else if (kind == 3) f += B.yz * A.w * fall;
+    else { float h = clamp(A.w * fall * 1.6, 0., 1.); holdVel += B.yz * h; held += h; }
+  }
+  if (held > 0.) holdVel /= held;
+  held = min(held, 1.);
+  f += (home - p) * uSpring * (.6 + .8 * rnd) * (1. - held);
+
+  // grouping: grains in the same patch (one mip texel) move together and keep their shape
+  if (uGrouping > 0.) {
+    vec4 gs = textureLod(uGroup, uv, uClump);
+    float cell = exp2(uClump);
+    vec2 ghome = ((floor(vec2(ij) / cell) + .5) * cell / uGrid - .5) * uImgSize;
+    f += (gs.xy + (home - ghome) - p) * uGrouping * 6.;
+    v = mix(v, gs.zw, 1. - exp(-uGrouping * 1.5 * uDt));
   }
 
   float lc = length(p) + 1e-4;
-  f += p / lc * uAudio.y * 8. * (.5 + rnd);
+  f += p / lc * (uAudio.y * 8. + uBeat * 35.) * uMusic * (.5 + rnd);
   f += curl(p * 2.5 + uTime * .3) * (uNoise + uAudio.z * 3.);
   f += (vec2(hash(vec2(ij) + fract(uTime)), hash(vec2(ij) - fract(uTime))) - .5) * uAudio.w * 40.;
   f += uWind;
@@ -64,6 +79,7 @@ void main(){
 
   v += f * uDt;
   v *= exp(-uDamping * uDt);
+  v = mix(v, holdVel, 1. - exp(-held * 30. * uDt));
   if (uScatter > 0.) v += (vec2(hash(vec2(ij) * 1.3 + fract(uTime)), hash(vec2(ij) * .7 + 3.1)) - .5) * uScatter;
   p += v * uDt;
 
@@ -81,6 +97,7 @@ uniform int uGridW;
 uniform float uAspect, uPointSize;
 uniform vec4 uAudio;
 out vec4 vCol;
+out float vSeed;
 void main(){
   ivec2 ij = ivec2(gl_VertexID % uGridW, gl_VertexID / uGridW);
   vec4 s = texelFetch(uState, ij, 0);
@@ -89,12 +106,31 @@ void main(){
   vCol = vec4(c.rgb * (1. + min(sp, 3.) * .35 + uAudio.w * .4), 1.);
   gl_Position = c.a < .05 ? vec4(9., 9., 0., 1.) : vec4(s.x / uAspect, s.y, 0., 1.);
   gl_PointSize = uPointSize;
+  vSeed = fract(float(gl_VertexID) * .61803);
 }`;
 
+// Grains are drawn as lit spheres once they're big enough to read as round; tiny ones stay square.
 const DRAW_FS = `#version 300 es
 precision mediump float;
-in vec4 vCol; out vec4 o;
-void main(){ o = vCol; }`;
+uniform float uSphere;
+in vec4 vCol; in float vSeed; out vec4 o;
+void main(){
+  if (uSphere < .5) { o = vCol; gl_FragDepth = .5; return; }
+  vec2 c = gl_PointCoord * 2. - 1.;
+  float r2 = dot(c, c);
+  if (r2 > 1.) discard;
+  vec3 n = vec3(c.x, -c.y, sqrt(1. - r2));
+  vec3 L = normalize(vec3(-.45, .55, .7));
+  float dif = max(dot(n, L), 0.);
+  float spec = pow(max(reflect(-L, n).z, 0.), 24.);
+  o = vec4(vCol.rgb * (.28 + .9 * dif) + spec * .35, 1.);
+  gl_FragDepth = .5 - n.z * .25 - vSeed * .001; // overlapping balls sort by their bulge
+}`;
+
+const COPY_FS = `#version 300 es
+precision highp float;
+uniform sampler2D uState; out vec4 o;
+void main(){ o = texelFetch(uState, ivec2(gl_FragCoord.xy), 0); }`;
 
 function compile(gl, vs, fs) {
   const prog = gl.createProgram();
@@ -129,6 +165,8 @@ export function createSim(gl) {
   if (!gl.getExtension('EXT_color_buffer_float')) throw new Error('This GPU/browser cannot render to float textures (EXT_color_buffer_float).');
   const step = compile(gl, QUAD_VS, STEP_FS);
   const draw = compile(gl, DRAW_VS, DRAW_FS);
+  const copy = compile(gl, QUAD_VS, COPY_FS);
+  let groupTex = null, groupFbo = null;
   const vao = gl.createVertexArray(); // attribute-less drawing
   const fA = new Float32Array(MAX_FORCES * 4), fB = new Float32Array(MAX_FORCES * 4);
   let W = 0, H = 0, states = [], fbos = [], imageTex = null, cur = 0;
@@ -138,6 +176,7 @@ export function createSim(gl) {
     for (const t of states) gl.deleteTexture(t);
     for (const f of fbos) gl.deleteFramebuffer(f);
     if (imageTex) gl.deleteTexture(imageTex);
+    if (groupTex) { gl.deleteTexture(groupTex); gl.deleteFramebuffer(groupFbo); }
     W = w; H = h;
     const init = new Float32Array(W * H * 4);
     for (let i = 0; i < W * H; i++) {
@@ -151,6 +190,14 @@ export function createSim(gl) {
       gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
       return fb;
     });
+    groupTex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, groupTex);
+    gl.texStorage2D(gl.TEXTURE_2D, Math.floor(Math.log2(Math.max(W, H))) + 1, gl.RGBA16F, W, H);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST_MIPMAP_NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    groupFbo = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, groupFbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, groupTex, 0);
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
     imageTex = tex(gl, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, W, H, null);
@@ -166,11 +213,27 @@ export function createSim(gl) {
       fA.set([f.x, f.y, f.radius ?? 0.15, f.strength ?? 40], i * 4);
       fB.set([KIND[f.kind] ?? 0, f.dx ?? 0, f.dy ?? 0, 0], i * 4);
     });
+    gl.bindVertexArray(vao);
+    gl.viewport(0, 0, W, H);
+    if (g.grouping > 0) { // refresh patch averages
+      gl.useProgram(copy.prog);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, groupFbo);
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, states[cur]);
+      gl.uniform1i(copy.loc.uState, 0);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.bindTexture(gl.TEXTURE_2D, groupTex);
+      gl.generateMipmap(gl.TEXTURE_2D);
+    }
     gl.useProgram(step.prog);
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbos[1 - cur]);
-    gl.viewport(0, 0, W, H);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, states[cur]);
     gl.uniform1i(L.uState, 0);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, groupTex);
+    gl.uniform1i(L.uGroup, 1);
+    gl.uniform1f(L.uGrouping, g.grouping || 0);
+    gl.uniform1f(L.uClump, Math.min(g.clump ?? 4, Math.floor(Math.log2(Math.max(W, H)))));
+    gl.uniform1f(L.uBeat, state.audio.beat || 0);
+    gl.uniform1f(L.uMusic, g.music ?? 1);
     gl.uniform2f(L.uGrid, W, H);
     gl.uniform2f(L.uImgSize, state.imgSize.w, state.imgSize.h);
     gl.uniform2f(L.uWind, g.wind.x, g.wind.y);
@@ -198,7 +261,8 @@ export function createSim(gl) {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
     gl.viewport(0, 0, v.width, v.height);
     gl.clearColor(0, 0, 0, 1);
-    gl.clear(gl.COLOR_BUFFER_BIT);
+    gl.enable(gl.DEPTH_TEST);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     gl.useProgram(draw.prog);
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, states[cur]);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, imageTex);
@@ -207,11 +271,14 @@ export function createSim(gl) {
     gl.uniform1i(L.uGridW, W);
     gl.uniform1f(L.uAspect, v.aspect);
     const cellPx = (state.imgSize.h / 2) * v.height / H;
-    gl.uniform1f(L.uPointSize, Math.max(1, cellPx * state.global.pointScale));
+    const size = Math.max(1, cellPx * state.global.pointScale);
+    gl.uniform1f(L.uPointSize, size);
+    gl.uniform1f(L.uSphere, size >= 2.5 ? 1 : 0);
     const a = state.audio;
     gl.uniform4f(L.uAudio, a.level, a.bass, a.mid, a.high);
     gl.bindVertexArray(vao);
     gl.drawArrays(gl.POINTS, 0, W * H);
+    gl.disable(gl.DEPTH_TEST);
   }
 
   return { setImage, step: stepOnce, render, get grid() { return { w: W, h: H }; } };

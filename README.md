@@ -14,11 +14,11 @@ Then open http://localhost:8000 in Chrome or Edge. Camera and mic work on `local
 ## Controls
 | Input | Does |
 |---|---|
-| drag / right-drag / alt-drag | push / pull / swirl |
+| drag / right-drag / shift-drag / alt-drag | grab / push / pull / swirl |
 | wheel | brush size |
 | space · g · s · r · h | splash · gravity · scatter · reassemble · hide UI |
 | 1–4 | presets: sand, ink, dust, jelly |
-| hands | fingertips push · pinch pulls · fist swirls · fast open palm blows |
+| hands | fingertips push · pinch or fist grabs and carries · fast open palm blows |
 | head | tilt = wind · open mouth = splash |
 | music | bass pulses · mids churn · highs sparkle (mic, or drop an audio file) |
 

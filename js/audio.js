@@ -1,9 +1,12 @@
-// Audio reactivity: mic or dropped/played file -> AnalyserNode -> state.audio { level, bass, mid, high } (0..1, smoothed).
+// Audio reactivity: mic or dropped/played file -> AnalyserNode -> state.audio { level, bass, mid, high } (0..1, smoothed)
+// plus beat detection: state.audio.beat (1 on a beat, decays to 0) and state.audio.beats (count).
 const BANDS = { bass: [20, 150], mid: [150, 2000], high: [2000, 10000] };
+const BEAT = { ratio: 1.35, floor: 0.06, minGap: 0.22, avgTau: 1, decayTau: 0.12 };
 
 export function createAudio(state) {
   let ctx, analyser, dest, data, source, mediaStream, el, url, mode = 'off';
   const peak = { level: 0, bass: 0, mid: 0, high: 0 };
+  let bassAvg = 0, sinceBeat = 1e9;
 
   function ensureCtx() {
     if (!ctx) {
@@ -69,10 +72,21 @@ export function createAudio(state) {
     const a = state.audio, live = mode !== 'off' && analyser;
     if (live) analyser.getByteFrequencyData(data);
     const t = {};
+    a.beat = (a.beat || 0) * Math.exp(-dt / BEAT.decayTau);
+    if (a.beat < 1e-3) a.beat = 0;
+    a.beats ||= 0;
+    sinceBeat += dt;
     for (const k in BANDS) {
       t[k] = 0;
       if (live) {
         const v = bandAvg(BANDS[k]);
+        if (k === 'bass') {
+          // beat = raw bass jumps well above its ~1 s running average
+          if (v > bassAvg * BEAT.ratio && v > BEAT.floor && sinceBeat >= BEAT.minGap) {
+            a.beat = 1; a.beats++; sinceBeat = 0;
+          }
+          bassAvg += (v - bassAvg) * (1 - Math.exp(-dt / BEAT.avgTau));
+        }
         // adaptive gain: slowly decaying running peak, with a floor so silence stays quiet
         peak[k] = Math.max(v, peak[k] * Math.exp(-dt * 0.25), 0.08);
         t[k] = Math.min(1, v / peak[k]) ** 2; // square for punch

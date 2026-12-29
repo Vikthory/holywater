@@ -12,7 +12,7 @@ const CSS = `
 #ui .bd { padding: 0 10px 8px; }
 #ui section { border-top: 1px solid var(--line); padding: 6px 0 4px; }
 #ui h4 { margin: 0 0 4px; font: inherit; font-size: 9px; color: var(--dim); text-transform: uppercase; letter-spacing: .18em; }
-#ui label.s { display: grid; grid-template-columns: 58px 1fr 30px; align-items: center; gap: 6px; height: 18px; color: var(--dim); }
+#ui label.s { display: grid; grid-template-columns: 66px 1fr 30px; align-items: center; gap: 6px; height: 18px; color: var(--dim); }
 #ui label.s b { font-weight: 500; color: var(--ink); text-align: right; font-size: 10px; }
 #ui input[type=range] { -webkit-appearance: none; appearance: none; width: 100%; height: 2px; background: var(--line); outline: none; margin: 0; }
 #ui input[type=range]::-webkit-slider-thumb { -webkit-appearance: none; width: 9px; height: 9px; border-radius: 50%; background: var(--ink); cursor: pointer; }
@@ -36,14 +36,15 @@ const CSS = `
 `;
 
 const SLIDERS = [ // key, label, min, max, step
-  ['spring', 'spring', 0, 20, 0.1], ['damping', 'damping', 0.2, 8, 0.05], ['noise', 'noise', 0, 1.5, 0.01],
-  ['gravity', 'gravity', 0, 6, 0.05], ['brush', 'brush', 0.03, 0.6, 0.005], ['pointScale', 'size', 0.5, 2.5, 0.01],
+  ['pointScale', 'size', 0.5, 4, 0.01], ['noise', 'flow', 0, 1.5, 0.01], ['damping', 'friction', 0.2, 8, 0.05],
+  ['grouping', 'grouping', 0, 10, 0.1], ['clump', 'clump', 1, 7, 1], ['spring', 'spring', 0, 20, 0.1],
+  ['gravity', 'gravity', 0, 6, 0.05], ['brush', 'brush', 0.03, 0.6, 0.005], ['music', 'music', 0, 3, 0.05],
 ];
 const PRESETS = {
-  sand: { spring: 8, damping: 2.5, noise: 0.15, gravity: 0, pointScale: 1.15 },
-  ink: { spring: 2, damping: 0.8, noise: 1.1, gravity: 0, pointScale: 1.6 },
-  dust: { spring: 1, damping: 4, noise: 0.5, gravity: 0, pointScale: 0.8 },
-  jelly: { spring: 18, damping: 0.6, noise: 0.05, gravity: 0, pointScale: 1.15 },
+  sand: { spring: 8, damping: 2.5, noise: 0.15, gravity: 0, pointScale: 1.6, grouping: 0 },
+  ink: { spring: 2, damping: 0.8, noise: 1.1, gravity: 0, pointScale: 2.2, grouping: 0 },
+  dust: { spring: 1, damping: 4, noise: 0.5, gravity: 0, pointScale: 0.9, grouping: 0 },
+  jelly: { spring: 18, damping: 0.6, noise: 0.05, gravity: 0, pointScale: 1.6, grouping: 4 },
 };
 const fmt = v => (Math.abs(v) >= 10 ? v.toFixed(0) : v.toFixed(2));
 const slider = (k, l, min, max, step) =>

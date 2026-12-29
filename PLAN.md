@@ -61,3 +61,7 @@ state.global = { gravity, spring, wind:{x,y} }
 - **2026-12-15:** Playable copy published as a private Claude artifact: https://claude.ai/artifact/L6qMU7k4BoAzuhSPurxxpx (camera, mic and downloads are blocked there; use localhost for the full thing).
 - **2026-12-29:** Reference reel of the original (DAO's Substance) in action: https://www.instagram.com/be.of.dao/reel/DgwEtCaOvqA/
   Use it for *feel* only (how it moves and responds), not to copy their look. Waiting on screenshots or notes of the bits that stand out.
+- **2026-12-29:** Feature round from the user's notes on the original:
+  grains are now lit **spheres** (size slider up to 4), settings renamed to **flow/friction**, plus new **grouping** + **clump** (patches move as chunks, via a mipmapped copy of the sim state), a **grab** force (mouse left-drag, hand pinch/fist) that carries a patch and flings it on release, and **beat detection**: the sand bursts outward on each kick. There's also a **music** amount slider.
+  Mouse mapping is now: drag = grab, right = push, shift = pull, alt = swirl.
+  To tune on a real machine: beat burst strength (sim `uBeat * 35`), and grouping clumps look square/tiled at high values.

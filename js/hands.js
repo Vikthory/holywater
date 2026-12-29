@@ -161,7 +161,21 @@ export function createHands(state) {
     tracks.length = 0; tracks.push(...next);
   }
 
-  function handForces(t) {
+  // Grab tuning: hysteresis (enter tighter than exit) so grabs don't flicker and drop grains.
+  const PINCH_ON = 0.3, PINCH_OFF = 0.45;      // thumb–index distance / hand size
+  const FIST_ON = [0.9, 0.75], FIST_OFF = [1.1, 0.95]; // [thumb, other fingers] tip–palm / hand size
+  const GRAB_MAX_SPEED = 6, GRAB_SMOOTH = 12;   // world units/s, EMA rate (1/s)
+
+  function grabVel(t, vx, vy, dt) {
+    const g = t.gv || (t.gv = { x: vx, y: vy });
+    const k = 1 - Math.exp(-dt * GRAB_SMOOTH);
+    g.x += (vx - g.x) * k; g.y += (vy - g.y) * k;
+    const sp = Math.hypot(g.x, g.y);
+    const c = sp > GRAB_MAX_SPEED ? GRAB_MAX_SPEED / sp : 1;
+    return { dx: g.x * c, dy: g.y * c };
+  }
+
+  function handForces(t, dt) {
     const F = state.forces, P = t.pts, V = t.vel;
     const dist = (a, b) => Math.hypot(P[a].x - P[b].x, P[a].y - P[b].y);
     const size = Math.max(1e-3, dist(0, 9)); // wrist -> middle knuckle
@@ -169,14 +183,22 @@ export function createHands(state) {
     for (const i of PALM) { cx += P[i].x; cy += P[i].y; vx += V[i].x; vy += V[i].y; }
     cx /= 5; cy /= 5; vx /= 5; vy /= 5;
     const tipToPalm = TIPS.map(i => Math.hypot(P[i].x - cx, P[i].y - cy) / size);
-    const fist = tipToPalm.every((d, j) => d < (j === 0 ? 0.9 : 0.75));
-    if (fist) { F.push({ x: cx, y: cy, radius: 0.3, strength: 50, kind: 'swirl', dx: vx, dy: vy }); return; }
-    const pinch = dist(4, 8) / size < 0.35;
-    if (pinch) F.push({ x: (P[4].x + P[8].x) / 2, y: (P[4].y + P[8].y) / 2, radius: 0.25, strength: 60, kind: 'pull', dx: 0, dy: 0 });
-    for (const i of TIPS) {
-      if (pinch && (i === 4 || i === 8)) continue;
-      F.push({ x: P[i].x, y: P[i].y, radius: 0.09, strength: 35, kind: 'push', dx: V[i].x, dy: V[i].y });
+    const fistTh = t.fist ? FIST_OFF : FIST_ON;
+    t.fist = tipToPalm.every((d, j) => d < fistTh[j === 0 ? 0 : 1]);
+    const pinchD = dist(4, 8) / size;
+    t.pinch = !t.fist && pinchD < (t.pinch ? PINCH_OFF : PINCH_ON);
+    if (!t.fist && !t.pinch) t.gv = null; // fresh smoothing on the next grab
+    if (t.fist) {
+      F.push({ x: cx, y: cy, radius: 0.3, strength: 1, kind: 'grab', ...grabVel(t, vx, vy, dt) });
+      return;
     }
+    if (t.pinch) {
+      const mx = (P[4].x + P[8].x) / 2, my = (P[4].y + P[8].y) / 2;
+      F.push({ x: mx, y: my, radius: 0.18, strength: 1, kind: 'grab',
+        ...grabVel(t, (V[4].x + V[8].x) / 2, (V[4].y + V[8].y) / 2, dt) });
+      return; // no fingertip pushes while grabbing: they'd scatter the held patch
+    }
+    for (const i of TIPS) F.push({ x: P[i].x, y: P[i].y, radius: 0.09, strength: 35, kind: 'push', dx: V[i].x, dy: V[i].y });
     const open = tipToPalm.slice(1).every(d => d > 1.3);
     if (open && Math.hypot(vx, vy) > 1.2) F.push({ x: cx, y: cy, radius: 0.35, strength: 6, kind: 'blow', dx: vx, dy: vy });
   }
@@ -245,7 +267,7 @@ export function createHands(state) {
       if (fresh) track();
       // decay velocities between detections so stale motion doesn't keep pushing
       if (!fresh) for (const t of tracks) for (const v of t.vel) { v.x *= Math.exp(-dt * 8); v.y *= Math.exp(-dt * 8); }
-      for (const t of tracks.slice(0, 2)) handForces(t); // ≤ 6 forces per hand
+      for (const t of tracks.slice(0, 2)) handForces(t, dt); // ≤ 6 forces per hand
       headForces(dt);
       draw(fresh);
     },

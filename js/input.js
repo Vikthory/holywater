@@ -9,9 +9,9 @@ export function createInput(state, canvas) {
   canvas.addEventListener('contextmenu', e => e.preventDefault());
   canvas.addEventListener('pointerdown', e => {
     canvas.setPointerCapture(e.pointerId);
-    const kind = e.button === 2 || e.shiftKey ? 'pull' : e.altKey ? 'swirl' : 'push';
+    const kind = e.shiftKey ? 'pull' : e.altKey ? 'swirl' : e.button === 2 ? 'push' : 'grab';
     const w = state.toWorld(e.clientX, e.clientY);
-    pointers.set(e.pointerId, { ...w, vx: 0, vy: 0, t: e.timeStamp, kind });
+    pointers.set(e.pointerId, { ...w, fx: w.x, fy: w.y, vx: 0, vy: 0, kind });
     last = w;
   });
   canvas.addEventListener('pointermove', e => {
@@ -19,11 +19,7 @@ export function createInput(state, canvas) {
     last = w;
     const p = pointers.get(e.pointerId);
     if (!p) return;
-    const dt = Math.max(1, e.timeStamp - p.t) / 1000;
-    const k = 0.5; // smoothing
-    p.vx = p.vx * (1 - k) + ((w.x - p.x) / dt) * k;
-    p.vy = p.vy * (1 - k) + ((w.y - p.y) / dt) * k;
-    Object.assign(p, w, { t: e.timeStamp });
+    Object.assign(p, w); // velocity is worked out per sim frame in update(), so grabs track the cursor at any fps
   });
   const up = e => pointers.delete(e.pointerId);
   canvas.addEventListener('pointerup', up);
@@ -55,8 +51,11 @@ export function createInput(state, canvas) {
   return {
     update(dt) {
       for (const p of pointers.values()) {
-        state.forces.push({ x: p.x, y: p.y, radius: g.brush, strength: 40, kind: p.kind, dx: p.vx, dy: p.vy });
-        p.vx *= Math.exp(-dt * 8); p.vy *= Math.exp(-dt * 8);
+        // displacement since last frame / sim dt = exactly how far grabbed grains must move this frame
+        const k = p.kind === 'grab' ? 0.8 : 0.5;
+        p.vx += ((p.x - p.fx) / dt - p.vx) * k; p.vy += ((p.y - p.fy) / dt - p.vy) * k;
+        p.fx = p.x; p.fy = p.y;
+        state.forces.push({ x: p.x, y: p.y, radius: g.brush, strength: p.kind === 'grab' ? 1 : 40, kind: p.kind, dx: p.vx, dy: p.vy });
       }
       for (let i = splashes.length - 1; i >= 0; i--) {
         const s = splashes[i];

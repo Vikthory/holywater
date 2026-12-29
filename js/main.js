@@ -10,8 +10,8 @@ const showError = msg => { const el = document.getElementById('err'); el.textCon
 // Shared state: the ONLY thing modules talk through. See PLAN.md "contract".
 export const state = {
   forces: [],                                  // rebuilt every frame by input modules
-  audio: { level: 0, bass: 0, mid: 0, high: 0 },
-  global: { gravity: 0, spring: 8, damping: 2.5, noise: 0.15, wind: { x: 0, y: 0 }, brush: 0.15, pointScale: 1.15, grains: 600 },
+  audio: { level: 0, bass: 0, mid: 0, high: 0, beat: 0, beats: 0 },
+  global: { gravity: 0, spring: 8, damping: 2.5, noise: 0.15, wind: { x: 0, y: 0 }, brush: 0.15, pointScale: 1.6, grains: 360, grouping: 0, clump: 4, music: 1 },
   impulses: { scatter: 0 },
   view: { aspect: 1, width: 1, height: 1, dpr: 1 },
   imgSize: { w: 1, h: 1 },
