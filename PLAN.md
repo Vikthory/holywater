@@ -78,3 +78,12 @@ state.global = { gravity, spring, wind:{x,y} }
   4. **Wispy flow:** grains peel off the edges of shapes in thin hair-like filaments, which suggests finer curl noise plus trails/persistence. Removed sand reveals pure black, and the dust settles into a mound at the bottom.
   5. **Framing:** the picture fills the whole screen (cover, no border), with a subtle slow drifting/handheld camera and only a gentle 3D relief.
   Proposed next sprint: a "film grain" look with these five.
+- **2026-12-29:** Second recording of the original (19 s, phone filming a laptop, Waterhouse logo as the picture). Notes:
+  - **Truly 3D:** the picture becomes a solid object (here a block with cut-out windows) floating in a black void. Grains coat its surface in real 3D, not as a 2.5D height map.
+  - **Orbit camera:** right-drag turns the view around a centre point.
+  - **Grab and throw:** grabbing pulls a long stream or tendril of grains out of the object. Throwing it flings them, then they flow back home.
+  - **Containment:** an invisible wall/box around the object keeps grains from flying off.
+  - **Hands:** "pull your hands apart to blow it all away" (a two-hand gesture). White dots mark the cursor and hands.
+  - **Look:** a horizontal blue anamorphic lens streak behind the object, plus the same fine glittery grain.
+  - **UI hints:** a film-look toggle; a choice of what drives the shape (picture / model / background); shape modes along the lines of pyramid, diamond, cut, sponge (our own primitives, not a copy of their UI).
+  Proposed next sprint: true-3D sim (xyz positions + velocities), orbit camera, containment box, 3D grab/throw, a two-hand blow-away gesture, a few shape modes, and the film-grain look from the first recording.
