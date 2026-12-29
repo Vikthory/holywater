@@ -87,3 +87,13 @@ state.global = { gravity, spring, wind:{x,y} }
   - **Look:** a horizontal blue anamorphic lens streak behind the object, plus the same fine glittery grain.
   - **UI hints:** a film-look toggle; a choice of what drives the shape (picture / model / background); shape modes along the lines of pyramid, diamond, cut, sponge (our own primitives, not a copy of their UI).
   Proposed next sprint: true-3D sim (xyz positions + velocities), orbit camera, containment box, 3D grab/throw, a two-hand blow-away gesture, a few shape modes, and the film-grain look from the first recording.
+- **2026-12-29: True-3D sprint shipped.**
+  - **Sim:** `sim.js` now stores xyz positions and velocities (MRT) plus a home texture (xyz + mask). Forces act along the view ray under the cursor.
+  - **Shapes:** `shapes.js` builds homes for 5 shapes: flat, relief, slab, globe, curve. The relief and slab shapes use the depth map. "Cut dark" keys out dark backgrounds, e.g. a logo on black.
+  - **Containment box:** auto-sized around the shape; grains bounce off it. Toggle with "walls".
+  - **Camera:** `camera.js` is an orbit camera. Right-drag turns, wheel zooms, it drifts slowly when idle, `v` resets.
+  - **Mouse:** drag = grab and throw, ctrl-drag = push, shift = pull, alt = swirl, shift+wheel = brush.
+  - **Hands:** 3D forces, glowing hand dots, pull hands apart to blow everything away (also the `b` key).
+  - **Film look:** `post.js` adds bloom, a cyan anamorphic streak, chromatic fringe, vignette, film grain, trails and exposure; `f` toggles it. Grains glitter in random flashes.
+  - Grains slider goes up to 1400 (~1M grains); default 600.
+  - Verified headless, no errors. Still to check on real hardware: frame rate at high grain counts, and the hand gestures.

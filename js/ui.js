@@ -36,15 +36,19 @@ const CSS = `
 `;
 
 const SLIDERS = [ // key, label, min, max, step
-  ['pointScale', 'size', 0.5, 4, 0.01], ['noise', 'flow', 0, 1.5, 0.01], ['damping', 'friction', 0.2, 8, 0.05],
+  ['pointScale', 'size', 0.3, 4, 0.01], ['noise', 'flow', 0, 1.5, 0.01], ['damping', 'friction', 0.2, 8, 0.05],
   ['grouping', 'grouping', 0, 10, 0.1], ['clump', 'clump', 1, 7, 1], ['spring', 'spring', 0, 20, 0.1],
   ['gravity', 'gravity', 0, 6, 0.05], ['brush', 'brush', 0.03, 0.6, 0.005], ['music', 'music', 0, 3, 0.05],
 ];
-const SLIDERS3D = [
-  ['relief', 'relief', 0, 1.5, 0.01], ['roll', 'roll', 0, 3, 0.05], ['tilt', 'tilt', 0, 70, 1], ['spin', 'spin', -180, 180, 1],
+const SLIDERS3D = [['relief', 'relief', 0, 1.5, 0.01], ['cutout', 'cut dark', 0, 0.8, 0.01], ['zoom', 'zoom', 0.4, 3, 0.01]];
+const SLIDERS_FILM = [
+  ['glitter', 'glitter', 0, 2, 0.01], ['bloom', 'bloom', 0, 2, 0.01], ['streak', 'streak', 0, 2, 0.01], ['aberration', 'fringe', 0, 2, 0.01],
+  ['vignette', 'vignette', 0, 1, 0.01], ['filmGrain', 'grain', 0, 1, 0.01], ['trails', 'trails', 0, 0.95, 0.01], ['exposure', 'exposure', 0.3, 3, 0.01],
 ];
+const FILM_DEFAULTS = { bloom: 0.55, streak: 0.6, aberration: 0.5, vignette: 0.55, filmGrain: 0.25, trails: 0, exposure: 0.95 };
+const SHAPE_NAMES = ['flat', 'relief', 'slab', 'globe', 'curve'];
 const PRESETS = {
-  sand: { spring: 8, damping: 2.5, noise: 0.15, gravity: 0, pointScale: 1.6, grouping: 0 },
+  sand: { spring: 8, damping: 2.5, noise: 0.15, gravity: 0, pointScale: 1, grouping: 0 },
   ink: { spring: 2, damping: 0.8, noise: 1.1, gravity: 0, pointScale: 2.2, grouping: 0 },
   dust: { spring: 1, damping: 4, noise: 0.5, gravity: 0, pointScale: 0.9, grouping: 0 },
   jelly: { spring: 18, damping: 0.6, noise: 0.05, gravity: 0, pointScale: 1.6, grouping: 4 },
@@ -55,6 +59,7 @@ const slider = (k, l, min, max, step) =>
 
 export function createUI(state) {
   const g = state.global;
+  for (const [k, v] of Object.entries(FILM_DEFAULTS)) if (g[k] === undefined) g[k] = v;
   const root = document.getElementById('ui');
   if (!root) return { update() {} };
   const style = document.createElement('style');
@@ -66,17 +71,22 @@ export function createUI(state) {
   <div class="bd">
     <section><h4>picture</h4>
       <div class="row"><button data-a="open">open image</button><button data-a="snap">camera snap</button></div>
-      ${slider('grains', 'grains', 200, 900, 10)}
+      ${slider('grains', 'grains', 200, 1400, 10)}
       <input type="file" accept="image/*" data-f="image">
     </section>
     <section><h4>feel</h4>${SLIDERS.map(s => slider(...s)).join('')}
       <div class="row">${['splash', 'gravity', 'scatter', 'reassemble'].map(a => `<button data-act="${a}">${a}</button>`).join('')}</div>
     </section>
-    <section><h4>3d relief · d</h4>
-      <div class="row"><button data-a="view3d">3d</button><button data-a="orbit">orbit</button><button data-a="ai">ai depth</button></div>
+    <section><h4>shape · d · right-drag turns</h4>
+      <div class="row">${SHAPE_NAMES.map(n => `<button data-shape="${n}">${n}</button>`).join('')}</div>
       ${SLIDERS3D.map(s => slider(...s)).join('')}
-      <div class="row"><button data-a="depthmap">own depth map</button><button data-a="redepth">redo depth</button></div>
+      <div class="row"><button data-a="orbit">drift</button><button data-a="walls">walls</button><button data-a="view">reset view</button></div>
+      <div class="row"><button data-a="ai">ai depth</button><button data-a="depthmap">own depth</button><button data-a="redepth">redo</button></div>
       <input type="file" accept="image/*" data-f="depth">
+    </section>
+    <section><h4>film · f</h4>
+      <div class="row"><button data-a="film">film look</button><button data-a="blow">blow away · b</button></div>
+      ${SLIDERS_FILM.map(s => slider(...s)).join('')}
     </section>
     <section><h4>presets · 1–4</h4>
       <div class="row">${Object.keys(PRESETS).map(p => `<button data-p="${p}">${p}</button>`).join('')}</div>
@@ -112,7 +122,9 @@ export function createUI(state) {
     const preset = Object.keys(PRESETS).find(p => Object.entries(PRESETS[p]).every(([k, v]) => Math.abs(g[k] - v) < 1e-3));
     for (const b of $$('[data-p]')) b.classList.toggle('on', b.dataset.p === preset);
     $('[data-a="hands"]').classList.toggle('on', !!state.handsCtl?.active);
-    $('[data-a="view3d"]').classList.toggle('on', !!g.view3d);
+    for (const b of $$('[data-shape]')) b.classList.toggle('on', b.dataset.shape === g.shape);
+    $('[data-a="walls"]').classList.toggle('on', g.walls !== false);
+    $('[data-a="film"]').classList.toggle('on', !!g.film);
     $('[data-a="orbit"]').classList.toggle('on', !!g.orbit);
     $('[data-a="ai"]').classList.toggle('on', !!state.depthCtl?.aiEnabled);
     const am = audioActive(), kind = typeof am === 'string' ? am : audioMode; // active may be a bool or 'mic'|'file'
@@ -125,6 +137,7 @@ export function createUI(state) {
     const k = e.target.dataset.k;
     if (!k) return;
     g[k] = parseFloat(e.target.value);
+    if (k === 'relief' || k === 'cutout') state.rebuild?.();
     root.querySelector(`[data-v="${k}"]`).textContent = fmt(g[k]);
   });
   root.addEventListener('change', (e) => {
@@ -152,7 +165,10 @@ export function createUI(state) {
   };
   const actions = {
     toggle: () => root.classList.toggle('closed'),
-    view3d: () => state.actions?.view3d?.(),
+    walls: () => { g.walls = g.walls === false; sync(); },
+    film: () => { state.actions?.film?.(); sync(); },
+    blow: () => state.actions?.blowAway?.(1),
+    view: () => state.actions?.resetView?.(),
     orbit: () => { g.orbit = !g.orbit; sync(); },
     ai: () => { if (state.depthCtl) { state.depthCtl.aiEnabled = !state.depthCtl.aiEnabled; state.refreshDepth?.(); } sync(); },
     depthmap: () => $('[data-f="depth"]').click(),
@@ -174,9 +190,10 @@ export function createUI(state) {
     record: () => (rec ? rec.stop() : startRec()),
   };
   root.addEventListener('click', (e) => {
-    const b = e.target.closest('[data-a],[data-act],[data-p]');
+    const b = e.target.closest('[data-a],[data-act],[data-p],[data-shape]');
     if (!b) return;
-    if (b.dataset.a) actions[b.dataset.a]();
+    if (b.dataset.shape) { state.actions?.shape?.(b.dataset.shape); sync(); }
+    else if (b.dataset.a) actions[b.dataset.a]();
     else if (b.dataset.act) state.actions?.[b.dataset.act]?.();
     else applyPreset(b.dataset.p);
     if (b.tagName === 'BUTTON') b.blur(); // keep keyboard shortcuts working

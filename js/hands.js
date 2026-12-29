@@ -16,7 +16,8 @@ const CSS = `
   opacity:.55;pointer-events:none;z-index:20;box-shadow:0 4px 18px rgba(0,0,0,.35);background:#000;transition:opacity .2s}
 .hw-cam video,.hw-cam canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
 .hw-cam.off{display:none}
-body.hide .hw-cam{display:none}`;
+body.hide .hw-cam{display:none}
+.hw-hands{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}`;
 
 let mpModule = null; // cached dynamic import
 
@@ -49,9 +50,10 @@ export function createHands(state) {
   let active = false, starting = null;
   let stream = null, video = null, handLm = null, faceLm = null;
   let lastVideoTime = -1, frameNo = 0;
-  let hands = [];     // last detection: [{ pts:[{x,y}] world, raw:[{x,y}] normalized }]
+  let hands = [];     // last detection: [{ pts:[{x,y,z}] world, raw:[{x,y}] normalized }]
   let face = null;    // { raw: [...] } normalized
-  const tracks = [];  // per-hand slot smoothing: { pts:[{x,y}], vel:[{x,y}], t }
+  const tracks = [];  // per-hand slot smoothing: { pts:[{x,y,z}], vel:[{x,y,z}], raw, t, marks }
+  const ghosts = [];  // markers of lost hands, fading out: { marks, fade }
   let wind = 0, mouthCooldown = 0, mouthWasOpen = false;
   const bursts = [];  // { x, y, age }
 
@@ -94,7 +96,7 @@ export function createHands(state) {
             makeLandmarker(FaceLandmarker, fileset, FACE_MODEL, { numFaces: 1 }).catch(e => { console.warn('hands: face model failed, head tracking off', e); return null; }),
           ]);
         } catch (e) { throw new Error(`Could not load the hand-tracking model (${e.message || e}).`); }
-        ensureOverlay();
+        ensureOverlay(); ensureMarkers();
         active = true; lastVideoTime = -1;
         syncOverlay();
       } catch (e) { teardown(); throw e; }
@@ -107,7 +109,9 @@ export function createHands(state) {
     stream?.getTracks().forEach(t => t.stop()); stream = null;
     if (video) video.srcObject = null;
     handLm?.close?.(); faceLm?.close?.(); handLm = faceLm = null;
-    hands = []; face = null; tracks.length = 0; bursts.length = 0;
+    hands = []; face = null; tracks.length = 0; ghosts.length = 0; bursts.length = 0;
+    spreadHist.length = 0; blowArmed = false;
+    removeMarkers();
     wind = 0; state.global.wind.x = 0;
     syncOverlay();
   }
@@ -120,6 +124,9 @@ export function createHands(state) {
     set showOverlay(v) { showOverlay = !!v; syncOverlay(); },
   };
 
+  const to3 = (p) => ({ x: p.x, y: p.y, z: Number.isFinite(p.z) ? p.z : 0 });
+  const world = (nx, ny) => to3(state.fromNormalized(nx, ny));
+
   function detect() {
     if (!video || video.readyState < 2 || video.currentTime === lastVideoTime) return false;
     lastVideoTime = video.currentTime;
@@ -127,7 +134,7 @@ export function createHands(state) {
     frameNo++;
     try {
       const r = handLm.detectForVideo(video, ts);
-      hands = (r.landmarks || []).map(lm => ({ raw: lm, pts: lm.map(p => state.fromNormalized(p.x, p.y)) }));
+      hands = (r.landmarks || []).map(lm => ({ raw: lm, pts: lm.map(p => world(p.x, p.y)) }));
     } catch (e) { console.warn('hands: detect failed', e); hands = []; }
     if (faceLm && frameNo % 2 === 0) {
       try { const r = faceLm.detectForVideo(video, ts); face = r.faceLandmarks?.[0] ? { raw: r.faceLandmarks[0] } : null; }
@@ -144,20 +151,23 @@ export function createHands(state) {
       let best = -1, bd = 0.5;
       tracks.forEach((t, i) => {
         if (used.has(i)) return;
-        const d = Math.hypot(t.pts[0].x - h.pts[0].x, t.pts[0].y - h.pts[0].y);
+        const d = Math.hypot(t.pts[0].x - h.pts[0].x, t.pts[0].y - h.pts[0].y, t.pts[0].z - h.pts[0].z);
         if (d < bd) { bd = d; best = i; }
       });
-      if (best < 0) return { pts: h.pts.map(p => ({ ...p })), vel: h.pts.map(() => ({ x: 0, y: 0 })), t: now };
+      if (best < 0) return { pts: h.pts.map(p => ({ ...p })), vel: h.pts.map(() => ({ x: 0, y: 0, z: 0 })), raw: h.raw, t: now, marks: [] };
       used.add(best);
       const t = tracks[best], k = 0.5;
       const step = Math.min(0.2, Math.max((now - t.t) / 1000, 1 / 120)); t.t = now;
       t.vel = h.pts.map((p, i) => ({
         x: t.vel[i].x * (1 - k) + (p.x - t.pts[i].x) / step * k,
         y: t.vel[i].y * (1 - k) + (p.y - t.pts[i].y) / step * k,
+        z: t.vel[i].z * (1 - k) + (p.z - t.pts[i].z) / step * k,
       }));
       t.pts = h.pts.map(p => ({ ...p }));
+      t.raw = h.raw;
       return t;
     });
+    tracks.forEach((t, i) => { if (!used.has(i) && t.marks?.length) ghosts.push({ marks: t.marks, fade: 1 }); });
     tracks.length = 0; tracks.push(...next);
   }
 
@@ -166,41 +176,109 @@ export function createHands(state) {
   const FIST_ON = [0.9, 0.75], FIST_OFF = [1.1, 0.95]; // [thumb, other fingers] tip–palm / hand size
   const GRAB_MAX_SPEED = 6, GRAB_SMOOTH = 12;   // world units/s, EMA rate (1/s)
 
-  function grabVel(t, vx, vy, dt) {
-    const g = t.gv || (t.gv = { x: vx, y: vy });
+  function grabVel(t, v, dt) {
+    const g = t.gv || (t.gv = { ...v });
     const k = 1 - Math.exp(-dt * GRAB_SMOOTH);
-    g.x += (vx - g.x) * k; g.y += (vy - g.y) * k;
-    const sp = Math.hypot(g.x, g.y);
+    g.x += (v.x - g.x) * k; g.y += (v.y - g.y) * k; g.z += (v.z - g.z) * k;
+    const sp = Math.hypot(g.x, g.y, g.z);
     const c = sp > GRAB_MAX_SPEED ? GRAB_MAX_SPEED / sp : 1;
-    return { dx: g.x * c, dy: g.y * c };
+    return { dx: g.x * c, dy: g.y * c, dz: g.z * c };
   }
+  const avg = (A, idx) => {
+    const o = { x: 0, y: 0, z: 0 };
+    for (const i of idx) { o.x += A[i].x; o.y += A[i].y; o.z += A[i].z; }
+    o.x /= idx.length; o.y /= idx.length; o.z /= idx.length; return o;
+  };
+  const len3 = (v) => Math.hypot(v.x, v.y, v.z);
 
   function handForces(t, dt) {
-    const F = state.forces, P = t.pts, V = t.vel;
-    const dist = (a, b) => Math.hypot(P[a].x - P[b].x, P[a].y - P[b].y);
+    const F = state.forces, P = t.pts, V = t.vel, R = t.raw;
+    const dist = (a, b) => Math.hypot(P[a].x - P[b].x, P[a].y - P[b].y, P[a].z - P[b].z);
     const size = Math.max(1e-3, dist(0, 9)); // wrist -> middle knuckle
-    let cx = 0, cy = 0, vx = 0, vy = 0;
-    for (const i of PALM) { cx += P[i].x; cy += P[i].y; vx += V[i].x; vy += V[i].y; }
-    cx /= 5; cy /= 5; vx /= 5; vy /= 5;
-    const tipToPalm = TIPS.map(i => Math.hypot(P[i].x - cx, P[i].y - cy) / size);
+    const c = avg(P, PALM), v = avg(V, PALM);
+    const tipToPalm = TIPS.map(i => Math.hypot(P[i].x - c.x, P[i].y - c.y, P[i].z - c.z) / size);
+    const marks = t.marks = []; // overlay markers in normalized coords: { nx, ny, ring }
     const fistTh = t.fist ? FIST_OFF : FIST_ON;
     t.fist = tipToPalm.every((d, j) => d < fistTh[j === 0 ? 0 : 1]);
     const pinchD = dist(4, 8) / size;
     t.pinch = !t.fist && pinchD < (t.pinch ? PINCH_OFF : PINCH_ON);
     if (!t.fist && !t.pinch) t.gv = null; // fresh smoothing on the next grab
     if (t.fist) {
-      F.push({ x: cx, y: cy, radius: 0.3, strength: 1, kind: 'grab', ...grabVel(t, vx, vy, dt) });
+      F.push({ x: c.x, y: c.y, z: c.z, radius: 0.3, strength: 1, kind: 'grab', ...grabVel(t, v, dt) });
+      if (R) { const r = avg(R.map(to3), PALM); marks.push({ nx: r.x, ny: r.y, ring: true }); }
       return;
     }
     if (t.pinch) {
-      const mx = (P[4].x + P[8].x) / 2, my = (P[4].y + P[8].y) / 2;
-      F.push({ x: mx, y: my, radius: 0.18, strength: 1, kind: 'grab',
-        ...grabVel(t, (V[4].x + V[8].x) / 2, (V[4].y + V[8].y) / 2, dt) });
+      const m = avg(P, [4, 8]);
+      F.push({ x: m.x, y: m.y, z: m.z, radius: 0.18, strength: 1, kind: 'grab', ...grabVel(t, avg(V, [4, 8]), dt) });
+      if (R) marks.push({ nx: (R[4].x + R[8].x) / 2, ny: (R[4].y + R[8].y) / 2, ring: true });
       return; // no fingertip pushes while grabbing: they'd scatter the held patch
     }
-    for (const i of TIPS) F.push({ x: P[i].x, y: P[i].y, radius: 0.09, strength: 35, kind: 'push', dx: V[i].x, dy: V[i].y });
+    for (const i of TIPS) {
+      F.push({ x: P[i].x, y: P[i].y, z: P[i].z, radius: 0.09, strength: 35, kind: 'push', dx: V[i].x, dy: V[i].y, dz: V[i].z });
+      if (R) marks.push({ nx: R[i].x, ny: R[i].y, ring: false });
+    }
     const open = tipToPalm.slice(1).every(d => d > 1.3);
-    if (open && Math.hypot(vx, vy) > 1.2) F.push({ x: cx, y: cy, radius: 0.35, strength: 6, kind: 'blow', dx: vx, dy: vy });
+    if (open && len3(v) > 1.2) F.push({ x: c.x, y: c.y, z: c.z, radius: 0.35, strength: 6, kind: 'blow', dx: v.x, dy: v.y, dz: v.z });
+  }
+
+  // Two-hand "blow it all away": palms pulled apart fast (normalized screen coords).
+  const BLOW_SPREAD = 0.3, BLOW_WINDOW = 0.4, BLOW_REARM = 0.12, BLOW_COOLDOWN = 1.5;
+  const spreadHist = []; // { t, d } while two hands are tracked
+  let blowArmed = false, blowCooldown = 0;
+  function twoHandGesture(fresh, dt) {
+    blowCooldown -= dt;
+    if (!fresh) return;
+    if (hands.length < 2) { spreadHist.length = 0; blowArmed = false; return; }
+    const now = performance.now() / 1000;
+    const a = avg(hands[0].raw.map(to3), PALM), b = avg(hands[1].raw.map(to3), PALM);
+    const d = Math.hypot(a.x - b.x, a.y - b.y);
+    spreadHist.push({ t: now, d });
+    while (spreadHist.length && now - spreadHist[0].t > BLOW_WINDOW) spreadHist.shift();
+    let min = d; for (const h of spreadHist) min = Math.min(min, h.d);
+    const gain = d - min;
+    if (gain < BLOW_REARM) blowArmed = true; // must settle before the next fire (hysteresis)
+    if (blowArmed && gain > BLOW_SPREAD && spreadHist.length >= 3 && blowCooldown <= 0) {
+      blowArmed = false; blowCooldown = BLOW_COOLDOWN;
+      state.actions?.blowAway?.(1);
+    }
+  }
+
+  // Fullscreen marker overlay: soft white dots/rings where the hands touch the sand.
+  let mk = null, mkCtx = null;
+  function ensureMarkers() {
+    if (mk) return;
+    mk = document.createElement('canvas'); mk.className = 'hw-hands';
+    mkCtx = mk.getContext('2d');
+    const gl = document.getElementById('gl');
+    if (gl?.parentNode) gl.after(mk); else document.body.prepend(mk); // DOM order keeps it under #hud/#ui
+  }
+  function removeMarkers() { mk?.remove(); mk = mkCtx = null; }
+  function drawMarkers(dt) {
+    if (!mk) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 3), W = innerWidth, H = innerHeight;
+    const pw = Math.round(W * dpr), ph = Math.round(H * dpr);
+    if (mk.width !== pw || mk.height !== ph) { mk.width = pw; mk.height = ph; }
+    const c = mkCtx;
+    c.setTransform(1, 0, 0, 1, 0, 0); c.clearRect(0, 0, pw, ph);
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    for (let i = ghosts.length - 1; i >= 0; i--) { ghosts[i].fade -= dt / 0.3; if (ghosts[i].fade <= 0) ghosts.splice(i, 1); }
+    const sets = tracks.slice(0, 2).map(t => ({ marks: t.marks || [], fade: 1 })).concat(ghosts);
+    const mirror = true;
+    c.shadowColor = 'rgba(255,255,255,.9)';
+    for (const s of sets) for (const m of s.marks) {
+      const x = (mirror ? 1 - m.nx : m.nx) * W, y = m.ny * H;
+      c.globalAlpha = Math.max(0, s.fade);
+      c.beginPath();
+      if (m.ring) {
+        c.shadowBlur = 12; c.strokeStyle = 'rgba(255,255,255,.85)'; c.lineWidth = 2;
+        c.arc(x, y, 14, 0, Math.PI * 2); c.stroke();
+      } else {
+        c.shadowBlur = 10; c.fillStyle = 'rgba(255,255,255,.9)';
+        c.arc(x, y, 5, 0, Math.PI * 2); c.fill();
+      }
+    }
+    c.globalAlpha = 1; c.shadowBlur = 0;
   }
 
   function headForces(dt) {
@@ -219,7 +297,7 @@ export function createHands(state) {
       const open = mouth > (mouthWasOpen ? 0.08 : 0.12); // hysteresis
       if (open && !mouthWasOpen && mouthCooldown <= 0) {
         const m = state.fromNormalized((L[LIP_UP].x + L[LIP_LO].x) / 2, (L[LIP_UP].y + L[LIP_LO].y) / 2);
-        bursts.push({ x: m.x, y: m.y, age: 0 });
+        bursts.push({ ...to3(m), age: 0 });
         mouthCooldown = 0.6;
       }
       mouthWasOpen = open;
@@ -232,7 +310,7 @@ export function createHands(state) {
       const b = bursts[i];
       b.age += dt;
       if (b.age > 0.2) { bursts.splice(i, 1); continue; }
-      state.forces.push({ x: b.x, y: b.y, radius: 0.4, strength: 250 * (1 - b.age / 0.2), kind: 'push' });
+      state.forces.push({ x: b.x, y: b.y, z: b.z, radius: 0.4, strength: 250 * (1 - b.age / 0.2), kind: 'push' });
     }
   }
 
@@ -266,10 +344,12 @@ export function createHands(state) {
       const fresh = detect();
       if (fresh) track();
       // decay velocities between detections so stale motion doesn't keep pushing
-      if (!fresh) for (const t of tracks) for (const v of t.vel) { v.x *= Math.exp(-dt * 8); v.y *= Math.exp(-dt * 8); }
+      if (!fresh) { const k = Math.exp(-dt * 8); for (const t of tracks) for (const v of t.vel) { v.x *= k; v.y *= k; v.z *= k; } }
       for (const t of tracks.slice(0, 2)) handForces(t, dt); // ≤ 6 forces per hand
+      twoHandGesture(fresh, dt);
       headForces(dt);
       draw(fresh);
+      drawMarkers(dt);
     },
   };
 }

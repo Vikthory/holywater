@@ -1,5 +1,5 @@
-// 3D camera for relief mode. World: x right, y up, z = height out of the picture (toward the viewer).
-// At tilt 0 / spin 0 the view matches the flat 2D mode, so switching is seamless.
+// Orbit camera around the scene centre. World: x right, y up, z toward the viewer.
+// At yaw 0 / pitch 0 / zoom 1 the picture fills the screen exactly like a flat 2D view.
 const D = 2.4; // camera distance; fov is chosen so y in [-1, 1] fills the screen at z = 0
 
 const mul = (a, b) => { // column-major 4x4
@@ -13,6 +13,7 @@ const persp = (aspect, n, f) => {
   return new Float32Array([t / aspect, 0, 0, 0, 0, t, 0, 0, 0, 0, (f + n) / (n - f), -1, 0, 0, 2 * f * n / (n - f), 0]);
 };
 const rotX = a => { const c = Math.cos(a), s = Math.sin(a); return new Float32Array([1, 0, 0, 0, 0, c, s, 0, 0, -s, c, 0, 0, 0, 0, 1]); };
+const rotY = a => { const c = Math.cos(a), s = Math.sin(a); return new Float32Array([c, 0, -s, 0, 0, 1, 0, 0, s, 0, c, 0, 0, 0, 0, 1]); };
 const rotZ = a => { const c = Math.cos(a), s = Math.sin(a); return new Float32Array([c, s, 0, 0, -s, c, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]); };
 const move = z => new Float32Array([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, z, 1]);
 const apply = (m, x, y, z, w) => [0, 1, 2, 3].map(r => m[r] * x + m[4 + r] * y + m[8 + r] * z + m[12 + r] * w);
@@ -42,32 +43,35 @@ function invert(m) { // generic 4x4 inverse
 
 export function createCamera(state) {
   const g = state.global;
-  let tilt = 0, spin = 0, t = 0; // smoothed toward targets so toggling 3D eases in
-  const cam = { mvp: new Float32Array(16), inv: new Float32Array(16), on: false, distance: D };
+  let yaw = 0, pitch = 0, zoom = 1, t = 0;
+  const cam = { mvp: new Float32Array(16), inv: new Float32Array(16), forward: [0, 0, -1], distance: D, on: true };
   state.camera = cam;
+  state.lastInteract = -10;
 
-  // screen NDC (-1..1) -> world point on the z = 0 plane
+  const point = (nx, ny, z) => { const a = apply(cam.inv, nx, ny, z, 1); return [a[0] / a[3], a[1] / a[3], a[2] / a[3]]; };
+  // screen NDC (-1..1) -> world point on the camera-facing plane through the centre
   cam.unproject = (nx, ny) => {
-    const a = apply(cam.inv, nx, ny, -1, 1), b = apply(cam.inv, nx, ny, 1, 1);
-    const p = a.map(v => v / a[3]), q = b.map(v => v / b[3]);
-    const k = Math.abs(q[2] - p[2]) < 1e-6 ? 0 : -p[2] / (q[2] - p[2]);
-    return { x: p[0] + (q[0] - p[0]) * k, y: p[1] + (q[1] - p[1]) * k };
+    const p = point(nx, ny, -1), q = point(nx, ny, 1), f = cam.forward;
+    const d = [q[0] - p[0], q[1] - p[1], q[2] - p[2]];
+    const den = d[0] * f[0] + d[1] * f[1] + d[2] * f[2];
+    const k = Math.abs(den) < 1e-9 ? 0 : -(p[0] * f[0] + p[1] * f[1] + p[2] * f[2]) / den;
+    return { x: p[0] + d[0] * k, y: p[1] + d[1] * k, z: p[2] + d[2] * k };
   };
 
   return {
     update(dt) {
       t += dt;
-      const on = !!g.view3d;
-      const targetTilt = on ? (g.tilt ?? 35) * Math.PI / 180 : 0;
-      const sway = on && g.orbit ? Math.sin(t * 0.25) * 0.5 : 0;
-      const targetSpin = on ? ((g.spin ?? 0) * Math.PI / 180 + sway) : 0;
-      const k = 1 - Math.exp(-dt * 4);
-      tilt += (targetTilt - tilt) * k;
-      spin += (targetSpin - spin) * k;
-      cam.on = on || Math.abs(tilt) > 1e-3 || Math.abs(spin) > 1e-3;
-      const zoom = 1 + 0.6 * Math.sin(Math.min(Math.abs(tilt), 1.3)); // back off as it tilts so the picture stays in frame
-      cam.mvp = mul(persp(state.view.aspect, 0.1, 20), mul(move(-D * zoom), mul(rotX(-tilt), rotZ(spin))));
+      const idle = g.orbit && state.time - state.lastInteract > 4; // drift slowly when nobody's touching
+      const sway = idle ? Math.sin(t * 0.2) * 12 : 0, bob = idle ? Math.sin(t * 0.13) * 4 : 0;
+      const k = 1 - Math.exp(-dt * 6);
+      yaw += (((g.yaw ?? 0) + sway) * Math.PI / 180 - yaw) * k;
+      pitch += (((g.pitch ?? 0) + bob) * Math.PI / 180 - pitch) * k;
+      zoom += ((g.zoom ?? 1) - zoom) * k;
+      cam.mvp = mul(persp(state.view.aspect, 0.05, 30), mul(move(-D * zoom), mul(rotX(pitch), rotY(yaw))));
       cam.inv = invert(cam.mvp);
+      const p = point(0, 0, -1), q = point(0, 0, 1), d = [q[0] - p[0], q[1] - p[1], q[2] - p[2]];
+      const l = Math.hypot(...d) || 1;
+      cam.forward = d.map(v => v / l);
     },
   };
 }
